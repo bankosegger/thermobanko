@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Banko Printer</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body>
+  <div class="container">
+    <h1>📨 Send Message to the Thermobanko</h1>
+    
+    <div id="greeting" class="greeting">Hi there (unknown IP), you printed 0 messages!</div>
+
+    <form id="printForm" action="/print" method="post">
+      <div class="counter-wrap">
+
+        <div class="progress-row">
+          <div class="progress" role="progressbar" aria-label="Lines used" aria-valuemin="0" aria-valuemax="100"
+            aria-valuenow="0">
+            <div id="linesFill" class="fill"></div>
+            <div class="inner-title">Lines</div>
+            <div id="linesLabel" class="inner-value">0 / 24</div>
+          </div>
+        </div>
+
+        <div class="progress-row">
+          <div class="progress" role="progressbar" aria-label="Characters used" aria-valuemin="0" aria-valuemax="100"
+            aria-valuenow="0">
+            <div id="charsFill" class="fill"></div>
+            <div class="inner-title">Chars</div>
+            <div id="charsLabel" class="inner-value">0 / 1152</div>
+          </div>
+        </div>
+      </div>
+
+
+      <textarea name="message" class="message-textarea" placeholder="Type your message here..." required rows="24" cols="50" wrap="off"></textarea>
+
+      <div id="aliasWrap" class="alias-wrap">
+        <input type="text" name="alias" id="alias" class="alias-input" placeholder="Optional nickname" maxlength="50" />
+        <p class="alias-note">The nickname cannot be changed once set for your IP address.</p>
+      </div>
+
+      <div class="button-group">
+        <button type="submit" id="printButton">Print Message</button>
+      </div>
+    </form>
+  </div>
+  </div>
+
+  <div id="toaster" class="toaster" role="alert" aria-live="assertive"></div>
+
+  <div class="confetti-overlay" id="confettiOverlay">
+    <h2>🎉 Message Sent! 🎉</h2>
+    <p>Your message is now being printed by the Thermobanko!</p>
+  </div>
+
+  <script>
+    const printForm = document.getElementById("printForm");
+    const printButton = document.getElementById("printButton");
+    const confettiOverlay = document.getElementById("confettiOverlay");
+    const toaster = document.getElementById('toaster');
+    const CONFETTI_ANIMATION_DURATION = 3000;
+
+    function showErrorToast(msg, duration = 3500) {
+      if (!toaster) return;
+      toaster.textContent = msg;
+      toaster.classList.add('show');
+      clearTimeout(toaster._timeout);
+      toaster._timeout = setTimeout(() => {
+        toaster.classList.remove('show');
+      }, duration);
+    }
+
+    let MAX_LINES = 24;
+    let MAX_COLS = 48;
+    let MAX_MESSAGE_CHARS = MAX_LINES * MAX_COLS;
+
+    async function loadConfig() {
+      try {
+        const res = await fetch('/api/config');
+        if (!res.ok) throw new Error('no config');
+        const data = await res.json();
+        if (data && typeof data.maxLines === 'number') MAX_LINES = Number(data.maxLines);
+        if (data && typeof data.maxCols === 'number') MAX_COLS = Number(data.maxCols);
+        if (data && typeof data.maxChars === 'number') {
+          MAX_MESSAGE_CHARS = Number(data.maxChars);
+        } else {
+          MAX_MESSAGE_CHARS = MAX_LINES * MAX_COLS;
+        }
+        
+        if (data && data.colors && typeof data.colors === 'object') {
+          const root = document.documentElement;
+          const colorMap = {
+            'primary': '--primary-color',
+            'primaryHover': '--primary-hover-color',
+            'text': '--text-color',
+            'bg': '--bg-color',
+            'cardBg': '--card-bg-color',
+            'border': '--border-color',
+            'shadow': '--shadow-color',
+            'warning': '--warning',
+            'warningBg': '--warningBg',
+            'warningBorder': '--warningBorder',
+            'errorFill': '--errorFill',
+            'muted': '--muted',
+            'mutedDark': '--mutedDark',
+            'secondary': '--secondary',
+            'textareaBg': '--textareaBg',
+            'textareaTxt': '--textareaTxt',
+            'disabled': '--disabled',
+            'confettiRed': '--confettiRed',
+            'confettiGreen': '--confettiGreen',
+            'confettiYellow': '--confettiYellow',
+            'confettiBlue': '--confettiBlue',
+            'confettiPurple': '--confettiPurple',
+            'inputBg': '--inputBg',
+            'progressBg': '--progressBg',
+            'labelText': '--labelText'
+          };
+          
+          Object.keys(colorMap).forEach(key => {
+            if (data.colors[key]) {
+              root.style.setProperty(colorMap[key], data.colors[key]);
+            }
+          });
+        }
+        
+        console.log('Loaded config', { MAX_LINES, MAX_COLS, MAX_MESSAGE_CHARS, colors: data.colors ? 'applied' : 'not provided' });
+      } catch (e) {
+        console.warn('Could not load config from server, using defaults', e);
+      }
+    }
+
+    function normalizeMessageForSend(s) {
+      if (typeof s !== 'string') return '';
+      let str = s.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      try {
+        str = str.replace(/[^\t\n\x20-\x7E\xA0-\u{10FFFF}]/gu, '');
+      } catch (e) {
+        str = str.replace(/\u0000/g, '');
+      }
+      return str;
+    }
+
+    const linesFill = document.getElementById('linesFill');
+    const charsFill = document.getElementById('charsFill');
+    const linesLabel = document.getElementById('linesLabel');
+    const charsLabel = document.getElementById('charsLabel');
+    const messageEl = document.querySelector('textarea[name="message"]');
+    if (messageEl && linesFill && charsFill) {
+      const updateCount = () => {
+        const normalized = messageEl.value.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        const lines = normalized.split('\n');
+        const printableChars = lines.reduce((acc, l) => acc + l.length, 0);
+
+        if (linesFill) {
+          const pct = (MAX_LINES > 0) ? Math.min(100, Math.round((lines.length / MAX_LINES) * 100)) : (lines.length ? 100 : 0);
+          linesFill.style.width = pct + '%';
+          linesFill.classList.toggle('over', lines.length > MAX_LINES);
+          const pr = linesFill.parentElement;
+          if (pr) {
+            pr.setAttribute('aria-valuenow', String(pct));
+            pr.setAttribute('title', `${lines.length} / ${MAX_LINES} lines`);
+          }
+          if (linesLabel) linesLabel.textContent = `${lines.length} / ${MAX_LINES}`;
+        }
+
+        if (charsFill) {
+          const pctC = (MAX_MESSAGE_CHARS > 0) ? Math.min(100, Math.round((printableChars / MAX_MESSAGE_CHARS) * 100)) : (printableChars ? 100 : 0);
+          charsFill.style.width = pctC + '%';
+          charsFill.classList.toggle('over', printableChars > MAX_MESSAGE_CHARS);
+          const prc = charsFill.parentElement;
+          if (prc) {
+            prc.setAttribute('aria-valuenow', String(pctC));
+            prc.setAttribute('title', `${printableChars} / ${MAX_MESSAGE_CHARS} chars`);
+          }
+          if (charsLabel) charsLabel.textContent = `${printableChars} / ${MAX_MESSAGE_CHARS}`;
+        }
+      };
+
+      const enforceGrid = () => {
+        let orig = messageEl.value;
+        let normalized = orig.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        let lines = normalized.split('\n');
+
+        lines = lines.map(l => (l.length > MAX_COLS ? l.slice(0, MAX_COLS) : l));
+
+        if (lines.length > MAX_LINES) {
+          lines = lines.slice(0, MAX_LINES);
+        }
+
+        let printableTotal = lines.reduce((acc, l) => acc + l.length, 0);
+        if (printableTotal > MAX_MESSAGE_CHARS) {
+          let remaining = MAX_MESSAGE_CHARS;
+          const kept = [];
+          for (const l of lines) {
+            if (remaining <= 0) break;
+            if (l.length <= remaining) {
+              kept.push(l);
+              remaining -= l.length;
+            } else {
+              kept.push(l.slice(0, remaining));
+              remaining = 0;
+            }
+          }
+          lines = kept;
+        }
+
+        let newVal = lines.join('\n');
+
+        if (newVal !== orig) {
+          const pos = messageEl.selectionStart;
+          messageEl.value = newVal;
+          const safePos = Math.min(pos, newVal.length);
+          messageEl.selectionStart = messageEl.selectionEnd = safePos;
+        }
+      };
+
+      messageEl.addEventListener('input', (e) => {
+        enforceGrid();
+        updateCount();
+      });
+
+      messageEl.addEventListener('paste', (ev) => {
+        setTimeout(() => {
+          enforceGrid();
+          updateCount();
+        }, 0);
+      });
+
+      enforceGrid();
+      updateCount();
+    }
+
+    function renderRuler() {
+      const ticksEl = document.getElementById('rulerTicks');
+      if (!ticksEl) return;
+      const parts = [];
+      for (let i = 1; i <= MAX_COLS; i++) {
+        const display = (i % 10).toString();
+        parts.push(display);
+      }
+      ticksEl.textContent = parts.join('');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadConfig().finally(() => {
+        loadWhoami();
+        if (messageEl && MAX_LINES) {
+          messageEl.setAttribute('rows', String(MAX_LINES));
+        }
+        if (messageEl) messageEl.dispatchEvent(new Event('input'));
+        try { renderRuler(); } catch (e) { /* ignore */ }
+      });
+    });
+
+    async function loadWhoami() {
+      try {
+        const res = await fetch('/whoami');
+        if (!res.ok) throw new Error('Failed to fetch whoami');
+        const data = await res.json();
+        const greetingEl = document.getElementById('greeting');
+        const userLabel = data.alias || 'there';
+        const ipAddress = data.ip || 'unknown IP';
+        const messageCount = data.count || 0;
+        if (greetingEl) {
+          if (data.alias) {
+            greetingEl.textContent = `Hi ${userLabel} (${ipAddress}), you printed ${messageCount} messages!`;
+          } else {
+            greetingEl.textContent = `Hi there (${ipAddress}), you printed ${messageCount} messages!`;
+          }
+        }
+
+        const aliasWrap = document.getElementById('aliasWrap');
+        const aliasInput = document.getElementById('alias');
+        if (data.alias) {
+          if (aliasWrap) aliasWrap.style.display = 'none';
+          if (aliasInput) { aliasInput.value = data.alias; aliasInput.disabled = true; }
+        } else {
+          if (aliasWrap) aliasWrap.style.display = 'block';
+          if (aliasInput) { aliasInput.value = ''; aliasInput.disabled = false; try { aliasInput.focus(); } catch (e) {} }
+        }
+      } catch (err) {
+        console.error('loadWhoami error', err);
+        const greetingEl = document.getElementById('greeting');
+        if (greetingEl) greetingEl.textContent = 'Hi there (unknown IP), you printed 0 messages!';
+      }
+    }
+
+    function createConfetti() {
+      const confettiCount = 80;
+      for (let i = 0; i < confettiCount; i++) {
+        const confetti = document.createElement("div");
+        confetti.classList.add("confetti");
+        confettiOverlay.appendChild(confetti);
+
+        const startX = 50 + (Math.random() - 0.5) * 40;
+        const startY = 50 + (Math.random() - 0.5) * 40;
+
+        confetti.style.left = `${startX}vw`;
+        confetti.style.top = `${startY}vh`;
+
+        confetti.style.setProperty('--confetti-duration', `${2 + Math.random() * 2}s`);
+        confetti.style.animationDelay = `${Math.random() * 0.8}s`;
+      }
+    }
+
+    async function sendPayload(text) {
+      printButton.disabled = true;
+      const origPrintText = printButton.textContent;
+      printButton.textContent = "Sending...";
+
+      let formSubmitComplete = false;
+      let animationComplete = false;
+
+      try {
+        const prepared = normalizeMessageForSend(text);
+        if (!prepared || prepared.replace(/[\s\n\t]/g, '') === '') {
+          throw new Error('Validation error: Message cannot be empty or only whitespace.');
+        }
+
+        const lines = prepared.split('\n');
+        if (lines.length > MAX_LINES) {
+          throw new Error(`Validation error: Too many lines (${lines.length}). Maximum ${MAX_LINES}.`);
+        }
+        for (const l of lines) {
+          if (l.length > MAX_COLS) {
+            throw new Error(`Validation error: A line is too long (${l.length}). Max ${MAX_COLS} columns.`);
+          }
+        }
+        const preparedLines = prepared.split('\n');
+        const printablePrepared = preparedLines.reduce((acc, l) => acc + l.length, 0);
+        if (printablePrepared > MAX_MESSAGE_CHARS) {
+          throw new Error(`Validation error: Message too long (${printablePrepared} printable chars). Maximum ${MAX_MESSAGE_CHARS}.`);
+        }
+
+        let hidden = printForm.querySelector('input[name="_normalized_message"]');
+        if (!hidden) {
+          hidden = document.createElement('input');
+          hidden.type = 'hidden';
+          hidden.name = '_normalized_message';
+          printForm.appendChild(hidden);
+        }
+        hidden.value = prepared;
+
+        const formData = new FormData(printForm);
+        const urlEncoded = new URLSearchParams(formData);
+        const response = await fetch(printForm.action, {
+          method: printForm.method,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: urlEncoded,
+        });
+
+        if (!response.ok) {
+          let errorBody = null;
+          try {
+            errorBody = await response.json();
+          } catch (e) {
+            try { errorBody = await response.text(); } catch (e2) { errorBody = String(e2); }
+          }
+
+          const errorDetail = (typeof errorBody === 'string') ? errorBody : (errorBody && typeof errorBody === 'object' ? JSON.stringify(errorBody) : String(errorBody));
+          throw new Error(`HTTP error! status: ${response.status} - ${errorDetail}`);
+        }
+
+        const json = await response.json().catch(() => null);
+        formSubmitComplete = true;
+        
+        confettiOverlay.classList.add("show");
+        confettiOverlay
+          .querySelectorAll(".confetti")
+          .forEach((c) => c.remove());
+        createConfetti();
+        
+        if (text === messageEl.value) {
+          printForm.reset();
+          try { if (messageEl) messageEl.dispatchEvent(new Event('input')); } catch (e) { /* ignore */ }
+        }
+
+        if (json && typeof json.count === 'number') {
+          const greetingEl = document.getElementById('greeting');
+          const displayLabel = json.alias || 'there';
+          const ipAddress = json.ip || 'unknown IP';
+          const messageCount = json.count || 0;
+          if (greetingEl) {
+            if (json.alias) {
+              greetingEl.textContent = `Hi ${displayLabel} (${ipAddress}), you printed ${messageCount} messages!`;
+            } else {
+              greetingEl.textContent = `Hi there (${ipAddress}), you printed ${messageCount} messages!`;
+            }
+          }
+
+          if (json.alias) {
+            const aliasWrap = document.getElementById('aliasWrap');
+            const aliasInput = document.getElementById('alias');
+            if (aliasWrap) aliasWrap.style.display = 'none';
+            if (aliasInput) { aliasInput.value = json.alias; aliasInput.disabled = true; }
+          }
+        }
+
+      } catch (error) {
+        console.error("Error submitting form:", error);
+        printButton.disabled = false;
+        printButton.textContent = origPrintText || "Print Message";
+        confettiOverlay.classList.remove("show");
+
+        let userMsg = "Failed to send message.";
+        const match = error.message.match(/status:\s*(\d+)\s*-\s*(\{.*\})/);
+        if (match) {
+          const status = match[1];
+          let details;
+          try { details = JSON.parse(match[2]); } catch { }
+          if (status === "429" && details && details.error === "Too many requests") {
+            userMsg = `⏳ Too many requests. Please wait ${details.retry_after_seconds || '?'} seconds and try again.`;
+          } else if (details && details.error) {
+            userMsg = `Error: ${details.error}`;
+          }
+        } else if (error.message && error.message.startsWith('Validation error:')) {
+          userMsg = error.message;
+        }
+        
+        showErrorToast(userMsg);
+        return;
+      }
+
+      await new Promise(resolve => setTimeout(resolve, CONFETTI_ANIMATION_DURATION));
+      animationComplete = true;
+
+      if (formSubmitComplete && animationComplete) {
+        confettiOverlay.classList.remove('show');
+        printButton.disabled = false;
+        printButton.textContent = origPrintText || 'Print Message';
+        loadWhoami();
+      }
+    }
+
+    printForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      await sendPayload(messageEl.value);
+    });
+  </script>
+
+</body>
+
+</html>

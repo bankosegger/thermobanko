@@ -1,0 +1,55 @@
+# Node modules
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Logs
+logs/
+*.log
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Runtime
+tmp/
+temp/
+
+# Environment
+.env
+.env.*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Build
+dist/
+build/
+
+# Docker overrides
+docker-compose.override.yml
+
+# Sensitive local data - do not publish
+data/
+
+# Credentials, keys, backups
+*.key
+*.pem
+*.backup
+
+# Coverage / package tarballs
+coverage/
+*.tgz
+node_modules/*
+print.js
+package-lock.json
+PB_portrait_s_nobg.png
+data/*.json
+favicon.ico
+cprint.js
+package.json

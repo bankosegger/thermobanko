@@ -1,0 +1,32 @@
+{
+  "maxLines": 25,
+  "maxCols": 48,
+  "cooldownMs": 20000,
+  "colors": {
+    "primary": "#3b82f6",
+    "primaryHover": "#2563eb",
+    "text": "#e5e7eb",
+    "bg": "#18181b",
+    "cardBg": "#23232a",
+    "border": "#27272a",
+    "shadow": "rgba(0, 0, 0, 0.2)",
+    "warning": "#f87171",
+    "warningBg": "#4b1d1d",
+    "warningBorder": "#7f1d1d",
+    "errorFill": "#ef4444",
+    "muted": "#a1a1aa",
+    "mutedDark": "#6b7280",
+    "secondary": "#9ca3af",
+    "textareaBg": "#dcdcdc",
+    "textareaTxt": "#18181b",
+    "disabled": "#374151",
+    "confettiRed": "#fca5a5",
+    "confettiGreen": "#6ee7b7",
+    "confettiYellow": "#fde68a",
+    "confettiBlue": "#60a5fa",
+    "confettiPurple": "#a78bfa",
+    "inputBg": "#18181b",
+    "progressBg": "#1f1f23",
+    "labelText": "#cbd5e1"
+  }
+}
