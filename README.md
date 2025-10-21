@@ -2,8 +2,15 @@
 
 A tiny web UI + server for sending short text messages to a thermal receipt printer. The name comes from "Thermo" (thermal printer) + "banko" (me)
 
-Why this exists
-- Fast way to print short receipts, notes or status lines from any device on your LAN.
+Why? Fast way to print short receipts, notes or status lines from any device on your LAN (or even the internet, if you set up port forwarding and have no fear).
+
+Here you can see my Thermobanko setup:
+<p align="center">
+    <a href="thermobanko.jpg">
+        <img src="thermobanko.jpg" alt="Thermobanko Setup" width="300" />
+    </a>
+</p>
+<p align="center"><em>Thermobanko — a tiny web UI for sending short text to a thermal receipt printer</em></p>
 
 Quick start
 
